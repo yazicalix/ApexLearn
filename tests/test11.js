@@ -1,0 +1,172 @@
+const fs = require('fs');
+const { JSDOM } = require('jsdom');
+const html = fs.readFileSync('/home/user/lms-web-app/index.html','utf8');
+const errors = [];
+const dom = new JSDOM(html, { url:'http://localhost/', runScripts:'dangerously', pretendToBeVisual:true });
+const { window } = dom; const { document } = window;
+window.addEventListener('error', e => errors.push(e.message));
+const ev = s => window.eval(s);
+let pass=0, fail=0;
+const ok = (name, cond) => { if(cond){pass++; console.log('  PASS', name)} else {fail++; console.log('  FAIL', name)} };
+function login(u,p){ document.getElementById('loginId').value=u; document.getElementById('loginPass').value=p; ev("handleLogin({preventDefault(){}})"); }
+function setHash(h){ window.location.hash=h; window.dispatchEvent(new window.Event('hashchange')); }
+function setInput(id,v){ const el=document.getElementById(id); el.value=v; el.dispatchEvent(new window.Event('input',{bubbles:true})); }
+const childIdx = id => [...document.getElementById('view-dash-student').children].findIndex(el=>el.id===id);
+
+setTimeout(() => {
+  console.log('== ADMIN: UI EDITOR SECTION EXISTS + ACCESS ==');
+  login('admin','admin123');
+  ok('admin nav has Advanced UI Editor', !!document.querySelector('#sideNav [data-nav="ui-editor"]'));
+  ev("showView('ui-editor')");
+  ok('editor view active + title', document.getElementById('view-ui-editor').classList.contains('active') && document.getElementById('pageTitle').textContent==='Advanced UI Editor');
+  ok('controls present (edit/save/publish/reset)', !!document.querySelector('[data-action="ui-edit-toggle"]') && !!document.querySelector('[data-action="ui-save-draft"]') && !!document.querySelector('[data-action="ui-publish"]') && !!document.querySelector('[data-action="ui-reset"]'));
+  ok('branding/theme/event/section/template/preview areas present', !!document.getElementById('uiBrandName') && !!document.getElementById('uiAccent') && !!document.querySelector('[data-action="ui-event"][data-event="onam"]') && !!document.getElementById('uiSectionList') && !!document.getElementById('uiTemplateList') && !!document.getElementById('uiPreview'));
+  ok('preview shows default sections', document.getElementById('uiPreview').textContent.includes('Learn today') && document.getElementById('uiPreview').textContent.includes('Daily Lessons'));
+  ok('draft default section order', ev("uiDraft.sections.map(s=>s.id).join(',')")==='hero,stats,badges,daily,payments,continue,batches,top,footer');
+
+  console.log('== BRANDING: DRAFT -> SAVE -> PUBLISH ==');
+  const defaultTitle=document.title;
+  setInput('uiBrandName','LearnHub'); setInput('uiBrandTagline','Institute · Kochi');
+  setInput('uiBrandTitle','LearnHub LMS — Kochi'); setInput('uiBrandDesc','LearnHub description here');
+  ok('draft updated but live title unchanged', ev("uiDraft.branding.name")==='LearnHub' && document.title===defaultTitle);
+  document.querySelector('[data-action="ui-save-draft"]').click();
+  ok('draft persisted to store', ev("store.get('apex_ui_draft',null).branding.name")==='LearnHub');
+  ok('still unpublished after save', document.title===defaultTitle);
+  document.querySelector('[data-action="ui-publish"]').click();
+  ok('publish applies title', document.title==='LearnHub LMS — Kochi');
+  ok('publish applies logo name everywhere', [...document.querySelectorAll('.logo b')].every(el=>el.textContent==='LearnHub'));
+  ok('publish applies tagline + meta description', document.querySelector('.logo span').textContent.includes('Kochi') && document.querySelector('meta[name="description"]').getAttribute('content')==='LearnHub description here');
+  ok('published config stored', ev("store.get('apex_ui_published',null).branding.title")==='LearnHub LMS — Kochi');
+
+  console.log('== LOGO + FAVICON ==');
+  ev("uiDraft.branding.logo='data:image/png;base64,AAAA'");
+  ev('publishUIFlow()');
+  ok('uploaded logo replaces logo marks', !!document.querySelector('.logo-mark img') && document.querySelector('.logo-mark img').getAttribute('src').includes('AAAA'));
+  document.querySelector('[data-action="ui-logo-remove"]').click();
+  ev('publishUIFlow()');
+  ok('remove logo restores default mark', !document.querySelector('.logo-mark img') && !!document.querySelector('.logo-mark svg'));
+  ev("uiDraft.branding.favicon='data:image/png;base64,BBBB'");
+  ev('publishUIFlow()');
+  ok('favicon applied', document.getElementById('faviconLink') && document.getElementById('faviconLink').href.includes('BBBB'));
+  document.querySelector('[data-action="ui-favicon-remove"]').click();
+  ev('publishUIFlow()');
+  ok('favicon removed -> default emoji icon', document.getElementById('faviconLink').href.includes('data:image/svg+xml'));
+
+  console.log('== THEME: COLORS / FONT / BUTTON RADIUS ==');
+  setInput('uiAccent','#ff0000'); setInput('uiAccent2','#00ff00'); setInput('uiBg','#010203');
+  document.getElementById('uiFont').value='serif'; ev('uiFormChanged()');
+  setInput('uiBtnRadius','20');
+  ok('theme draft not live before publish', document.documentElement.style.getPropertyValue('--accent')!=='#ff0000');
+  document.querySelector('[data-action="ui-publish"]').click();
+  ok('accent var applied', document.documentElement.style.getPropertyValue('--accent')==='#ff0000');
+  ok('gradient var uses accent+accent2', document.documentElement.style.getPropertyValue('--grad').includes('#ff0000') && document.documentElement.style.getPropertyValue('--grad').includes('#00ff00'));
+  ok('font + radius injected CSS', document.getElementById('uiCustomStyle').textContent.includes('Georgia') && document.getElementById('uiCustomStyle').textContent.includes('border-radius:20px'));
+
+  console.log('== EVENT THEMES ==');
+  document.querySelector('[data-action="ui-event"][data-event="onam"]').click();
+  ok('Onam preset sets draft colors+banner', ev("uiDraft.event.preset")==='onam' && ev("uiDraft.theme.accent")==='#16a34a' && ev("uiDraft.event.bannerText").includes('Onam') && document.getElementById('uiBannerOn').checked===true);
+  ok('preview shows Onam banner', document.getElementById('uiPreview').textContent.includes('Onam Ashamsakal'));
+  ok('live banner hidden before publish', document.getElementById('sdEventBanner').style.display==='none');
+  document.querySelector('[data-action="ui-publish"]').click();
+  ok('publish shows banner on Student Dashboard', document.getElementById('sdEventBanner').style.display!== 'none' && document.getElementById('sdEventBanner').textContent.includes('Onam Ashamsakal'));
+  document.querySelector('[data-action="ui-event"][data-event="promo"]').click();
+  ok('Promo preset swaps banner text', ev("uiDraft.event.bannerText").includes('Special Offer'));
+  document.querySelector('[data-action="ui-event"][data-event="none"]').click();
+  document.querySelector('[data-action="ui-publish"]').click();
+  ok('None preset hides live banner', document.getElementById('sdEventBanner').style.display==='none');
+
+  console.log('== SECTIONS: REORDER / HIDE / DELETE / CUSTOM ==');
+  ev("moveDraftSection('daily',-1)");
+  ok('move up reorders draft', ev("uiDraft.sections.map(s=>s.id).join(',')")==='hero,stats,daily,badges,payments,continue,batches,top,footer');
+  document.querySelector('[data-action="ui-publish"]').click();
+  ok('published order applied to dashboard DOM', childIdx('sdDaily')<childIdx('badgesRow') && childIdx('sdDaily')>childIdx('statsRow'));
+  const statsCb=document.querySelector('[data-sec-vis="stats"]');
+  statsCb.checked=false; ev("uiSecVisChanged(document.querySelector('[data-sec-vis=\"stats\"]'))");
+  document.querySelector('[data-action="ui-publish"]').click();
+  ok('hidden section not shown on dashboard', document.getElementById('statsRow').style.display==='none');
+  const statsCb2=document.querySelector('[data-sec-vis="stats"]');
+  statsCb2.checked=true; ev("uiSecVisChanged(document.querySelector('[data-sec-vis=\"stats\"]'))");
+  document.querySelector('[data-action="ui-sec-delete"][data-id="hero"]').click();
+  ok('delete marks section deleted + preview excludes it', ev("uiDraft.sections.find(s=>s.id==='hero').deleted")===true && !document.getElementById('uiPreview').textContent.includes('Hero Banner'));
+  document.querySelector('[data-action="ui-publish"]').click();
+  ok('deleted hero hidden live', document.getElementById('sdHero').style.display==='none');
+  document.querySelector('[data-action="ui-sec-restore"][data-id="hero"]').click();
+  document.querySelector('[data-action="ui-publish"]').click();
+  ok('restore brings hero back', document.getElementById('sdHero').style.display!=='none');
+  document.getElementById('uiCustomTitle').value='Exam Countdown';
+  document.getElementById('uiCustomText').value='NEET exam in 30 days!';
+  document.getElementById('uiCustomIcon').value='⏰';
+  document.querySelector('[data-action="ui-add-section"]').click();
+  const custId=ev("uiDraft.sections.find(s=>s.kind==='custom').id");
+  ok('custom section added to draft + preview', !!custId && document.getElementById('uiPreview').textContent.includes('Exam Countdown'));
+  document.querySelector('[data-action="ui-publish"]').click();
+  const custEl=document.getElementById('customSec_'+custId);
+  ok('custom section live on dashboard', !!custEl && custEl.textContent.includes('NEET exam in 30 days!'));
+  ok('section rows are draggable (drag & drop)', document.querySelector('#uiSectionList [draggable="true"]')!==null && document.querySelector('#uiPreview [draggable="true"]')!==null);
+  ev(`dropDraftSectionOn('${custId}','hero')`);
+  ok('drag-drop reorder moves custom section first in draft', ev("uiDraft.sections[0].id")===custId);
+  document.querySelector(`[data-action="ui-sec-delete"][data-id="${custId}"]`).click();
+  document.querySelector('[data-action="ui-publish"]').click();
+  ok('deleted custom section hidden live', document.getElementById('customSec_'+custId).style.display==='none');
+
+  console.log('== STUDENT SIDEBAR MENU CUSTOMIZATION ==');
+  const mlInput=document.querySelector('[data-nav-field="label"][data-nav-id="mylearning"]');
+  mlInput.value='My Courses'; ev("uiNavChanged(document.querySelector('[data-nav-field=\"label\"][data-nav-id=\"mylearning\"]'))");
+  document.querySelector('[data-action="ui-publish"]').click();
+  ev('doLogout()'); login('fasil','student123');
+  const mlBtn=document.querySelector('#sideNav [data-nav="mylearning"]');
+  ok('student nav label customized', !!mlBtn && mlBtn.textContent.includes('My Courses'));
+  ok('student still sees customized dashboard (sections applied)', !!document.getElementById('sdHero'));
+  ev('doLogout()'); login('admin','admin123');
+  ev("showView('ui-editor')");
+
+  console.log('== TEMPLATES: SAVE / APPLY / DELETE ==');
+  document.getElementById('uiTemplateName').value='Festival Design';
+  document.querySelector('[data-action="ui-save-template"]').click();
+  ok('template saved + listed', ev("store.get('apex_ui_templates',[]).length")===1 && document.getElementById('uiTemplateList').textContent.includes('Festival Design'));
+  setInput('uiBrandName','ChangedName');
+  ok('draft name changed', ev("uiDraft.branding.name")==='ChangedName');
+  document.querySelector('[data-action="ui-template-apply"]').click();
+  ok('apply template restores draft name', document.getElementById('uiBrandName').value==='LearnHub');
+  document.querySelector('[data-action="ui-template-delete"]').click();
+  ok('template deleted', ev("store.get('apex_ui_templates',[]).length")===0);
+
+  console.log('== EDIT MODE TOGGLE ==');
+  document.querySelector('[data-action="ui-edit-toggle"]').click();
+  ok('edit mode OFF disables fieldset', document.getElementById('uiEditFieldset').disabled===true && document.getElementById('uiEditToggleBtn').textContent.includes('OFF'));
+  document.querySelector('[data-action="ui-edit-toggle"]').click();
+  ok('edit mode ON re-enables', document.getElementById('uiEditFieldset').disabled===false);
+
+  console.log('== ROLE GUARDS ==');
+  ev('doLogout()'); login('rema','teach123');
+  ok('teacher nav has NO ui-editor', !document.querySelector('#sideNav [data-nav="ui-editor"]'));
+  ev("showView('ui-editor')");
+  ok('teacher blocked from editor', !document.getElementById('view-ui-editor').classList.contains('active'));
+  setHash('#/ui-editor');
+  ok('teacher hash attack blocked', !document.getElementById('view-ui-editor').classList.contains('active'));
+  ev('doLogout()'); login('fasil','student123');
+  ok('student nav has NO ui-editor', !document.querySelector('#sideNav [data-nav="ui-editor"]'));
+  ev("showView('ui-editor')");
+  ok('student blocked from editor', !document.getElementById('view-ui-editor').classList.contains('active'));
+
+  console.log('== RESET TO DEFAULT ==');
+  ev('doLogout()'); login('admin','admin123');
+  ev("showView('ui-editor')");
+  document.querySelector('[data-action="ui-reset"]').click();
+  ok('reset opens confirm', document.getElementById('confirmOverlay').classList.contains('open'));
+  document.getElementById('confirmBtn').click();
+  ok('title restored to default', document.title==='ApexLearn Institute — LMS | Nilambūr, Kerala');
+  ok('logo name restored', document.querySelector('.logo b').textContent==='ApexLearn');
+  ok('accent restored to default', document.documentElement.style.getPropertyValue('--accent')==='#6366f1');
+  ok('published config cleared', ev("store.get('apex_ui_published',null)")===null);
+  ok('event banner hidden after reset', document.getElementById('sdEventBanner').style.display==='none');
+  ok('section order restored (hero < badges < daily defaults)', childIdx('sdHero')<childIdx('badgesRow') && childIdx('badgesRow')<childIdx('sdDaily'));
+  ok('all sections visible after reset', document.getElementById('sdHero').style.display!=='none' && document.getElementById('statsRow').style.display!=='none');
+  ev('doLogout()'); login('fasil','student123');
+  ok('student nav back to defaults', document.querySelector('#sideNav [data-nav="mylearning"]').textContent.includes('My Learning'));
+
+  const realErrors = errors.filter(m=>!/scrollTo|Not implemented/i.test(m));
+  console.log('\n== RESULT: '+pass+' passed, '+fail+' failed ==');
+  if(realErrors.length) console.log('Unhandled errors:', realErrors);
+  process.exit(fail===0 && realErrors.length===0 ? 0 : 1);
+}, 600);

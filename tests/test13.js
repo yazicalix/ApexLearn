@@ -1,0 +1,232 @@
+const fs = require('fs');
+const { JSDOM } = require('jsdom');
+const html = fs.readFileSync('/home/user/lms-web-app/index.html','utf8');
+const errors = [];
+const dom = new JSDOM(html, { url:'http://localhost/', runScripts:'dangerously', pretendToBeVisual:true });
+const { window } = dom; const { document } = window;
+window.addEventListener('error', e => errors.push(e.message));
+const ev = s => window.eval(s);
+let pass=0, fail=0;
+const ok = (name, cond) => { if(cond){pass++; console.log('  PASS', name)} else {fail++; console.log('  FAIL', name)} };
+function login(u,p){ document.getElementById('loginId').value=u; document.getElementById('loginPass').value=p; ev("handleLogin({preventDefault(){}})"); }
+function logout(){ ev('doLogout()'); }
+function setInput(id,v){ const el=document.getElementById(id); el.value=v; el.dispatchEvent(new window.Event('input',{bubbles:true})); el.dispatchEvent(new window.Event('change',{bubbles:true})); }
+function setCheck(id,v){ const el=document.getElementById(id); el.checked=v; el.dispatchEvent(new window.Event('change',{bubbles:true})); }
+function setSelect(id,v){ const el=document.getElementById(id); el.value=v; el.dispatchEvent(new window.Event('change',{bubbles:true})); el.dispatchEvent(new window.Event('input',{bubbles:true})); }
+const $id = id => document.getElementById(id);
+
+setTimeout(() => {
+  console.log('== LOGIN EDITOR: MODULE & CONTROLS PRESENT ==');
+  login('admin','admin123');
+  ev("showView('ui-editor')");
+  ok('login editor card present', !!$id('uiLoginHeading') && !!$id('uiLoginFormTitle') && !!$id('uiLoginLayout') && !!$id('uiLoginBgType') && !!$id('uiLoginShowDemo') && !!$id('uiLoginBtnLabel') && !!$id('uiLoginVariantNote') && !!$id('uiLoginPreview') && !!$id('uiLoginRoleList'));
+  ok('variant tabs present (common/admin/teacher/student)', document.querySelectorAll('.ui-login-variant-tab').length===4);
+  ok('login preview renders mock', $id('uiLoginPreview').innerHTML.includes('LOGIN PAGE'));
+  ok('default login config in draft', ev("uiDraft.login.heading").includes('One login.') && ev("uiDraft.login.layout")==='split' && ev("uiDraft.login.rolesOrder.join(',')")==='admin,teacher,student');
+
+  console.log('== LOGIN EDITOR: TEXT CONTENT + PUBLISH ==');
+  setInput('uiLoginHeading','Learn Kerala\nMaster the World');
+  setInput('uiLoginSubtitle','Admissions open for 2026-27 batches.');
+  setInput('uiLoginFormTitle','Sign in to ApexLearn 🚀');
+  setInput('uiLoginFormSub','Use the login ID and password issued by the institute.');
+  setInput('uiLoginAnnounce','🎉 Special offer: first month free for new students!');
+  setCheck('uiLoginAnnounceOn',true);
+  ev('publishUIFlow()');
+  ok('heading applied with line break', $id('loginBrandHeading').innerHTML.includes('Learn Kerala') && $id('loginBrandHeading').innerHTML.includes('<br>'));
+  ok('subtitle applied', $id('loginBrandSub').textContent.includes('Admissions open'));
+  ok('form title + sub applied', $id('loginFormTitle').textContent.includes('Sign in to ApexLearn') && $id('loginFormSub').textContent.includes('issued by the institute'));
+  ok('announcement live + gradient styled', $id('loginAnnounce').style.display!=='none' && $id('loginAnnounce').textContent.includes('Special offer') && $id('loginAnnounce').style.background.includes('linear-gradient'));
+
+  console.log('== LOGIN EDITOR: TYPOGRAPHY ==');
+  setInput('uiLoginHeadingSize','36');
+  setSelect('uiLoginHeadingWeight','900');
+  setSelect('uiLoginHeadingAlign','center');
+  setSelect('uiLoginHeadingFont','serif');
+  ev('publishUIFlow()');
+  ok('heading size/weight/align/font applied', $id('loginBrandHeading').style.fontSize==='36px' && $id('loginBrandHeading').style.fontWeight==='900' && $id('loginBrandHeading').style.textAlign==='center' && !!$id('loginBrandHeading').style.fontFamily);
+
+  console.log('== LOGIN EDITOR: BACKGROUND — SOLID / GRADIENT / IMAGE / VIDEO ==');
+  setSelect('uiLoginBgType','color');
+  setInput('uiLoginBgColor','#101820');
+  ev('publishUIFlow()');
+  ok('solid color background applied', $id('loginScreen').style.backgroundColor.includes('rgb(16, 24, 32)') || $id('loginScreen').style.backgroundColor==='#101820');
+  setSelect('uiLoginBgType','gradient');
+  setSelect('uiLoginGradient','linear-gradient(135deg,#7c3aed,#6366f1)');
+  ev('publishUIFlow()');
+  ok('gradient background applied', $id('loginScreen').style.background.includes('linear-gradient') || $id('loginScreen').style.backgroundImage.includes('linear-gradient'));
+  setSelect('uiLoginBgType','image');
+  setInput('uiLoginOverlay','40');
+  ev("uiDraft.login.bgImage='data:image/png;base64,AAAA';");
+  ev('publishUIFlow()');
+  ok('image background + overlay applied', $id('loginScreen').style.backgroundImage.includes('data:image/png;base64,AAAA'));
+  ok('overlay visible with image', !!$id('loginBgOverlay') && $id('loginBgOverlay').style.display!=='none' && $id('loginBgOverlay').style.background.includes('0.4'));
+  document.querySelector('[data-action="ui-login-img-remove"]').click();
+  ev('publishUIFlow()');
+  ok('image removed restores default background', !$id('loginScreen').style.backgroundImage && $id('loginScreen').classList.contains('login-layout-split'));
+  ok('overlay hidden without media', !$id('loginBgOverlay') || $id('loginBgOverlay').style.display==='none');
+  setSelect('uiLoginBgType','video');
+  ev("uiDraft.login.bgVideo='data:video/mp4;base64,BBBB';");
+  ev('publishUIFlow()');
+  ok('video background element inserted', !!$id('loginBgVideo') && $id('loginBgVideo').getAttribute('src').includes('BBBB'));
+  document.querySelector('[data-action="ui-login-video-remove"]').click();
+  ev('publishUIFlow()');
+  ok('video removed', !$id('loginBgVideo'));
+
+  console.log('== LOGIN EDITOR: LAYOUTS ==');
+  setSelect('uiLoginLayout','centered');
+  ev('publishUIFlow()');
+  ok('centered layout hides brand + single column', $id('loginBrandPanel').style.display==='none' && $id('loginMiniBrand').style.display==='flex' && document.querySelector('.login-card').style.maxWidth==='' || $id('loginScreen').classList.contains('login-layout-centered'));
+  ok('centered class on screen', $id('loginScreen').classList.contains('login-layout-centered'));
+  setSelect('uiLoginLayout','compact');
+  ev('publishUIFlow()');
+  ok('compact layout: brand strip visible, heading hidden', $id('loginScreen').classList.contains('login-layout-compact') && $id('loginBrandPanel').style.display!=='none');
+  setSelect('uiLoginLayout','split');
+  ev('publishUIFlow()');
+  ok('split layout restored', $id('loginBrandPanel').style.display!=='none' && $id('loginMiniBrand').style.display==='none');
+
+  console.log('== LOGIN EDITOR: VISIBILITY TOGGLES ==');
+  setCheck('uiLoginShowDemo',false);
+  setCheck('uiLoginShowForgot',false);
+  setCheck('uiLoginShowPills',false);
+  setCheck('uiLoginShowFormSub',false);
+  setCheck('uiLoginShowFoot',false);
+  ev('publishUIFlow()');
+  ok('demo box hidden', $id('loginDemoBox').style.display==='none');
+  ok('forgot link hidden', $id('loginForgotBtn').style.display==='none');
+  ok('role pills hidden', $id('loginRolePills').style.display==='none');
+  ok('form sub + footer hidden', $id('loginFormSub').style.display==='none' && $id('loginFoot').style.display==='none');
+  setCheck('uiLoginShowDemo',true); setCheck('uiLoginShowForgot',true); setCheck('uiLoginShowPills',true); setCheck('uiLoginShowFormSub',true); setCheck('uiLoginShowFoot',true);
+  ev('publishUIFlow()');
+
+  console.log('== LOGIN EDITOR: ROLE ORDER ==');
+  ev("uiLoginRoleMove('student',-1)");
+  ev('publishUIFlow()');
+  ok('student role chip moved before teacher', parseInt($id('loginRole-student').style.order,10) < parseInt($id('loginRole-teacher').style.order,10));
+  ev("uiLoginRoleMove('student',-1)");
+  ev('publishUIFlow()');
+  ok('student chip moved to front', parseInt($id('loginRole-student').style.order,10)===1);
+  ev("uiLoginRoleMove('student',1); uiLoginRoleMove('student',1)");
+  ev('publishUIFlow()');
+  ok('student chip moved back to end', parseInt($id('loginRole-student').style.order,10)===3);
+
+  console.log('== LOGIN EDITOR: INPUTS & BUTTON STYLES ==');
+  setInput('uiLoginInputRadius','20');
+  setSelect('uiLoginInputShadow','md');
+  setInput('uiLoginInputBg','#0a0a0a');
+  ev('publishUIFlow()');
+  ok('input radius/shadow/bg injected', $id('uiLoginStyleEl').textContent.includes('border-radius:20px') && $id('uiLoginStyleEl').textContent.includes('box-shadow:0 10px 30px rgba(0,0,0,.5)') && $id('uiLoginStyleEl').textContent.includes('#0a0a0a'));
+  setSelect('uiLoginBtnStyle','outline');
+  setInput('uiLoginBtnLabel','Enter Institute Portal');
+  ev('publishUIFlow()');
+  ok('button label updated live', $id('loginSubmit').textContent==='Enter Institute Portal');
+  ok('outline button style applied', ($id('loginSubmit').style.border||'').includes('1.5px solid') && ($id('loginSubmit').style.background||'').includes('transparent'));
+  setSelect('uiLoginBtnStyle','solid');
+  ev('publishUIFlow()');
+  ok('solid button style applied', $id('loginSubmit').style.background.includes('rgb(99, 102, 241)') && $id('loginSubmit').style.borderStyle==='none');
+  setSelect('uiLoginBtnStyle','gradient');
+  setInput('uiLoginForgotLabel','Need help? Contact admin');
+  ev('publishUIFlow()');
+  ok('gradient restored + forgot label updated', $id('loginSubmit').style.border==='' && $id('loginForgotBtn').textContent==='Need help? Contact admin');
+
+  console.log('== LOGIN EDITOR: BACKGROUND ANIMATIONS ==');
+  setSelect('uiLoginAnim','orbs');
+  ev('publishUIFlow()');
+  ok('floating orbs injected', !!$id('loginOrb1') && !!$id('loginOrb2') && !!$id('loginOrb3'));
+  setSelect('uiLoginAnim','gradient');
+  ev('publishUIFlow()');
+  ok('gradient flow animation class applied', $id('loginScreen').classList.contains('login-layout-gradient-anim') && !$id('loginOrb1'));
+  setSelect('uiLoginAnim','none');
+  ev('publishUIFlow()');
+  ok('animation none removes orbs + flow class', !$id('loginOrb1') && !$id('loginScreen').classList.contains('login-layout-gradient-anim'));
+
+  console.log('== LOGIN EDITOR: ROLE VARIANTS (PER-ROLE DESIGN) ==');
+  document.querySelector('[data-action="ui-login-variant"][data-variant="admin"]').click();
+  ok('variant tab switched + note updated', ev("uiLoginVariant")==='admin' && $id('uiLoginVariantNote').innerHTML.includes('Admin'));
+  setInput('uiLoginHeading','Admin Control Center');
+  setInput('uiLoginFormTitle','Admin Sign In 🛡️');
+  setInput('uiLoginBtnLabel','Enter Admin Panel');
+  setInput('uiLoginAnnounce','Admin-only area: manage users, courses & payments.');
+  document.querySelector('[data-action="ui-login-variant"][data-variant="student"]').click();
+  setInput('uiLoginHeading','Student Learning Hub');
+  setInput('uiLoginFormTitle','Student Sign In 🎓');
+  document.querySelector('[data-action="ui-login-variant"][data-variant="common"]').click();
+  ev('publishUIFlow()');
+  ev("setLoginVariant('common')");
+  ok('common view shows common content', $id('loginBrandHeading').innerHTML.includes('Learn Kerala') && $id('loginFormTitle').textContent.includes('Sign in to ApexLearn'));
+  ev("setLoginVariant('admin')");
+  ok('admin pill swaps in admin variant', $id('loginBrandHeading').innerHTML.includes('Admin Control Center') && $id('loginFormTitle').textContent.includes('Admin Sign In') && $id('loginSubmit').textContent==='Enter Admin Panel');
+  ok('admin announcement inherited-show toggle', $id('loginAnnounce').textContent.includes('Admin-only area'));
+  ev("setLoginVariant('student')");
+  ok('student pill swaps in student variant', $id('loginBrandHeading').innerHTML.includes('Student Learning Hub') && $id('loginFormTitle').textContent.includes('Student Sign In'));
+  ok('student variant inherits common button label', $id('loginSubmit').textContent==='Enter Institute Portal');
+  ev("setLoginVariant('teacher')");
+  ok('teacher variant inherits common content', $id('loginBrandHeading').innerHTML.includes('Learn Kerala'));
+  ev("setLoginVariant('common')");
+
+  console.log('== LOGIN EDITOR: DEVICE PREVIEW + ROLE CHIPS DRAG ==');
+  document.querySelector('[data-action="ui-device"][data-device="mobile"]').click();
+  ok('mobile preview shows narrow mock', ev("uiPreviewDevice")==='mobile' && $id('uiLoginPreview').innerHTML.includes('MOBILE') && $id('uiLoginPreview').innerHTML.includes('max-width:360px'));
+  ok('preview shows role chips draggable', $id('uiLoginPreview').querySelectorAll('[data-role-chip]').length===3);
+  document.querySelector('[data-action="ui-device"][data-device="desktop"]').click();
+
+  console.log('== LOGIN EDITOR: UNDO / REDO / VERSION HISTORY / TEMPLATES ==');
+  const beforeTitle = ev("uiDraft.login.formTitle");
+  setInput('uiLoginFormTitle','Temporary Title 123');
+  ev('undoUI()');
+  ok('undo reverts login form title', ev("uiDraft.login.formTitle")===beforeTitle);
+  ev('redoUI()');
+  ok('redo reapplies login form title', ev("uiDraft.login.formTitle")==='Temporary Title 123');
+  setInput('uiLoginFormTitle','Sign in to ApexLearn 🚀');
+  ev("store.set('apex_ui_versions',[])");
+  ev('publishUIFlow()');
+  ev('publishUIFlow()');
+  ok('versions stored with login config', ev("store.get('apex_ui_versions',[]).length")>=2 && ev("typeof store.get('apex_ui_versions',[])[0].config.login")==='object');
+  const v0 = ev("store.get('apex_ui_versions',[])[0].id");
+  ev("applyUIVersion('"+v0+"')");
+  ok('restore version loads login config', ev("typeof uiDraft.login")==='object' && ev("uiDraft.login.formTitle").length>0);
+  document.getElementById('uiTemplateName').value='Login Festival';
+  document.querySelector('[data-action="ui-save-template"]').click();
+  setInput('uiLoginFormTitle','Something Else Entirely');
+  document.querySelector('[data-action="ui-template-apply"]').click();
+  ok('template restores login design', ev("uiDraft.login.formTitle")!=='Something Else Entirely');
+  document.querySelector('[data-action="ui-template-delete"]').click();
+
+  console.log('== LOGIN EDITOR: AUTH NOT COMPROMISED ==');
+  logout();
+  setInput('loginId','admin'); setInput('loginPass','wrongpass');
+  ev("handleLogin({preventDefault(){}})");
+  ok('wrong password still rejected after customization', !document.body.classList.contains('logged-in') && $id('loginError').textContent.includes('Invalid'));
+  login('admin','admin123');
+  ok('correct password still logs in', document.body.classList.contains('logged-in'));
+  logout(); login('fasil','student123');
+  ok('student login still works', document.body.classList.contains('logged-in'));
+  logout(); login('rema','teach123');
+  ok('teacher login still works', document.body.classList.contains('logged-in'));
+  logout(); login('admin','admin123');
+  ev("showView('ui-editor')");
+
+  console.log('== LOGIN EDITOR: ROLE GUARDS ==');
+  logout(); login('fasil','student123');
+  ok('student sees NO editor nav', !document.querySelector('#sideNav [data-nav="ui-editor"]'));
+  ev('doLogout()'); login('rema','teach123');
+  ok('teacher blocked from editor', !document.querySelector('#sideNav [data-nav="ui-editor"]'));
+  ev('doLogout()'); login('admin','admin123'); ev("showView('ui-editor')");
+  ok('admin can open editor', $id('view-ui-editor').classList.contains('active'));
+
+  console.log('== LOGIN EDITOR: RESET TO DEFAULT ==');
+  document.querySelector('[data-action="ui-reset"]').click();
+  document.getElementById('confirmBtn').click();
+  ok('reset restores default heading', $id('loginBrandHeading').innerHTML.includes('One login.'));
+  ok('default form title restored', $id('loginFormTitle').textContent.includes('Welcome back'));
+  ok('layout classes cleared', !$id('loginScreen').classList.contains('login-layout-centered') && !$id('loginScreen').classList.contains('login-layout-compact'));
+  ok('announcement hidden + demo visible', $id('loginAnnounce').style.display==='none' && $id('loginDemoBox').style.display!=='none');
+  ok('role order restored', parseInt($id('loginRole-admin').style.order||'1',10)===1);
+  ok('buttons/inputs restored to gradient', $id('loginSubmit').style.border==='');
+  logout(); login('fasil','student123');
+  ok('student dashboard still fine after reset', !!$id('sdHero'));
+
+  const realErrors = errors.filter(m=>!/scrollTo|Not implemented/i.test(m));
+  console.log('\n== RESULT: '+pass+' passed, '+fail+' failed ==');
+  if(realErrors.length) console.log('Unhandled errors:', realErrors);
+  process.exit(fail===0 && realErrors.length===0 ? 0 : 1);
+}, 600);
